@@ -355,6 +355,58 @@ namespace ArcadeKart.Core
         [SerializeField, Tooltip("Velocita' angolare massima (gradi/sec) con cui il visual del kart si riallinea alla traiettoria parabolica durante un lancio skate. Basso = il muso segue lentamente la parabola (piu' fluido, meno 'snappy'); alto = il muso si allinea subito alla velocity. Simile a visualYawMaxTurnSpeed ma applicato al lancio skate.")]
         private float skateRampVisualTurnSpeed = 180f;
 
+        [Header("Corpo kart (animazione visiva)")]
+        [SerializeField, Tooltip("Attiva rollio e beccheggio del corpo del kart (la 'grafica', personaggio incluso) durante guida, boost, volo e atterraggio. Solo visivo: la fisica non cambia.")]
+        private bool animaCorpoKart = true;
+
+        [SerializeField, Tooltip("Rollio massimo (gradi) a piena velocita' e piena sterzata. Positivo = il corpo si piega VERSO l'interno della curva (cartoon); negativo = verso l'esterno.")]
+        private float corpoRollioMassimo = 12f;
+
+        [SerializeField, Tooltip("Velocita' del kart (m/s) a cui il rollio arriva al massimo. Sotto, la piega e' proporzionale: a meta' velocita' si piega a meta'.")]
+        private float corpoRollioVelocitaRiferimento = 6f;
+
+        [SerializeField, Tooltip("Velocita' di rotazione (gradi/sec) a cui il rollio arriva al massimo. Piu' bassa = basta una curva dolce per piegare del tutto.")]
+        private float corpoRollioSterzataRiferimento = 180f;
+
+        [SerializeField, Tooltip("Frequenza (Hz) della molla del rollio: quanto rapidamente il corpo raggiunge la piega. Alta = piu' scattante.")]
+        private float corpoRollioFrequenza = 2.4f;
+
+        [SerializeField, Range(0.05f, 1.5f), Tooltip("Smorzamento della molla del rollio. Sotto 1 oscilla e si assesta (cartoon); 1 = critico, senza rimbalzo.")]
+        private float corpoRollioSmorzamento = 0.42f;
+
+        [SerializeField, Tooltip("Beccheggio massimo (gradi) in accelerazione/frenata: muso in su accelerando, muso in giu' frenando.")]
+        private float corpoBeccheggioMassimo = 6f;
+
+        [SerializeField, Tooltip("Accelerazione longitudinale (m/s^2) che satura il beccheggio.")]
+        private float corpoBeccheggioRiferimento = 10f;
+
+        [SerializeField, Tooltip("Frequenza (Hz) della molla del beccheggio.")]
+        private float corpoBeccheggioFrequenza = 2.8f;
+
+        [SerializeField, Range(0.05f, 1.5f), Tooltip("Smorzamento della molla del beccheggio. Sotto 1 oscilla e si assesta (cartoon).")]
+        private float corpoBeccheggioSmorzamento = 0.45f;
+
+        [SerializeField, Tooltip("Beccheggio extra (gradi) col boost tenuto: il muso si alza come sotto accelerazione. Si somma a quello dinamico.")]
+        private float corpoBeccheggioBoost = 3.5f;
+
+        [SerializeField, Tooltip("Beccheggio massimo (gradi) in volo: muso in su in salita, muso in giu' in caduta.")]
+        private float corpoBeccheggioAriaMassimo = 7f;
+
+        [SerializeField, Tooltip("Velocita' verticale (m/s) che satura il beccheggio in volo.")]
+        private float corpoRiferimentoVelocitaAria = 8f;
+
+        [SerializeField, Tooltip("Spinta iniziale (gradi/sec) del colpo di beccheggio all'atterraggio, scalata dall'impatto. Il ritorno e' la molla del beccheggio.")]
+        private float corpoImpulsoAtterraggio = 220f;
+
+        [SerializeField, Tooltip("Velocita' verticale di caduta (m/s) considerata atterraggio pieno: sotto, l'impulso e' proporzionale.")]
+        private float corpoRiferimentoAtterraggio = 7f;
+
+        [SerializeField, Tooltip("Tremolio del boost (gradi): vibrazione cartoonesca del corpo mentre il boost e' tenuto. 0 = spenta.")]
+        private float corpoTremolioBoost = 1.2f;
+
+        [SerializeField, Tooltip("Frequenza (Hz) del tremolio del boost.")]
+        private float corpoTremolioBoostFrequenza = 17f;
+
         [Header("Impact")]
         [SerializeField, Tooltip("Velocita' minima di urto per invocare OnImpact.")]
         private float impactThreshold = 5f;
@@ -479,6 +531,9 @@ namespace ArcadeKart.Core
             driftEntrySpeed = 0f;
             isDriftCharged = false;
             pendingCrashExit = false;
+
+            // Nessuno spunto di rollio/beccheggio quando i controlli si spengono.
+            AzzeraAnimazioneCorpo();
         }
 
         public void Teleport(Vector3 position, Quaternion rotation)
@@ -491,6 +546,7 @@ namespace ArcadeKart.Core
             visualYawVelocity = 0f;
             hasVisualYawDegrees = true;
             hasVisualWorldRotation = false;
+            AzzeraAnimazioneCorpo();
 
             isDriftingActive = false;
             driftCharge = 0f;
@@ -624,6 +680,12 @@ namespace ArcadeKart.Core
                 driftVisualBaseRotation = driftVisual.localRotation;
             }
 
+            // Base dell'animazione del corpo: la velocity e lo yaw attuali
+            // evitano uno spunto fittizio al primo frame.
+            corpoVelocitaPrecedente = rb.linearVelocity;
+            corpoYawPrecedente = transform.eulerAngles.y;
+            corpoYawInizializzato = true;
+
             lastValidGroundUp = Vector3.up;
             hasValidGroundUp = true;
 
@@ -721,7 +783,9 @@ namespace ArcadeKart.Core
             UpdateDriftVisual();
             UpdateGroundAlignmentVisual();
 
-
+            // Solo dopo l'allineamento al terreno: aggiunge rollio/beccheggio
+            // cartoon in coda alla rotazione del visual, senza toccare la fisica.
+            UpdateCorpoKart();
         }
 
 
@@ -1005,6 +1069,23 @@ namespace ArcadeKart.Core
         private RaycastHit groundHit;
         private float lastGroundedTime;
         private bool hasGroundContactThisFrame;
+
+        // ===== Animazione del corpo (solo visiva) =====
+        // Due molle smorzate: rollio (curva) e beccheggio (accelerazione,
+        // boost, volo, atterraggio). Gli angoli sono applicati in coda alla
+        // rotazione del visual calcolata da UpdateGroundAlignmentVisual:
+        // non toccano la fisica ne' lo stato di visualYaw.
+        private float corpoRollio;
+        private float corpoRollioVelocita;
+        private float corpoBeccheggio;
+        private float corpoBeccheggioVelocita;
+        private float corpoYawRate;
+        private float corpoAccelerazioneLongitudinale;
+        private float corpoYawPrecedente;
+        private bool corpoYawInizializzato;
+        private Vector3 corpoVelocitaPrecedente;
+        private bool corpoEraGrounded = true;
+        private float corpoVelocitaVerticaleAria;
 
         // ===== Filtro anti ghost-bump (giunzioni del terreno) =====
         // Con la capsula flottante (groundContactClearance > 0) su terreno
@@ -2154,6 +2235,169 @@ private void UpdateSkateRampLaunchState()
                 1f - Mathf.Exp(-groundAlignLerpSpeed * Time.deltaTime)
             );
             driftVisual.rotation = visualWorldRotation;
+        }
+
+        /// <summary>
+        /// Rollio e beccheggio "cartoon" del corpo del kart, applicati DOPO
+        /// l'allineamento al terreno: la rotazione resta solo visiva, fisica e
+        /// direzione del muso non cambiano. Ogni asse e' una molla smorzata
+        /// (con un po' di rimbalzo) che insegue un bersaglio:
+        ///  - rollio: velocita' di rotazione del kart (yaw) per la velocita'
+        ///    attuale, il corpo si piega verso l'interno della curva;
+        ///  - beccheggio: accelerazione longitudinale (muso su accelerando,
+        ///    giu' frenando), boost, volo (il muso segue la traiettoria) e
+        ///    colpo d'atterraggio.
+        /// Il tremolio del boost e' sommato all'ultimo, fuori dalla molla, cosi'
+        /// non viene inseguito e non si accumula.
+        /// </summary>
+        private void UpdateCorpoKart()
+        {
+            if (!animaCorpoKart || driftVisual == null || rb == null)
+                return;
+
+            float dtReale = Time.deltaTime;
+            if (dtReale <= 0f)
+                return;
+            // Integrazione esplicita: con frame molto lunghi la molla esplode.
+            // 33 ms = un frame a 30 fps. Le derivate usano il dt REALE.
+            float dt = Mathf.Min(dtReale, 1f / 30f);
+
+            // Accelerazione longitudinale reale (per il beccheggio).
+            // La velocity cambia a step fisici: il filtro esponenziale (~0,1 s)
+            // distende i gradini senza mangiare la reattivita'.
+            Vector3 velocita = rb.linearVelocity;
+            Vector3 accelerazione = (velocita - corpoVelocitaPrecedente) / dtReale;
+            corpoVelocitaPrecedente = velocita;
+            float filtro = 1f - Mathf.Exp(-10f * dtReale);
+            corpoAccelerazioneLongitudinale = Mathf.Lerp(
+                corpoAccelerazioneLongitudinale,
+                Vector3.Dot(accelerazione, transform.forward),
+                filtro);
+
+            // Rotazione del kart (yaw) dall'ultimo frame: e' la misura diretta
+            // di "sta girando". In questo controller lo sterzo ruota il
+            // transform e la velocity viene ricostruita nel frame del muso,
+            // quindi l'accelerazione laterale della velocity e' ~0 e non puo'
+            // guidare il rollio.
+            float yawCorrente = transform.eulerAngles.y;
+            float yawRate = corpoYawInizializzato
+                ? Mathf.DeltaAngle(corpoYawPrecedente, yawCorrente) / dtReale
+                : 0f;
+            corpoYawPrecedente = yawCorrente;
+            corpoYawInizializzato = true;
+            corpoYawRate = Mathf.Lerp(corpoYawRate, yawRate, filtro);
+
+            // --- Bersagli ---
+            // Rollio: dipende dalla STERZATA (quanto sta girando) e dalla
+            // VELOCITA' ATTUALE. A kart fermo non si piega; a meta' velocita'
+            // si piega a meta'; a piena velocita' + sterzata piena arriva a
+            // corpoRollioMassimo. Yaw positivo = curva a destra; in Unity una
+            // Z positiva alza il lato destro, quindi il segno meno fa piegare
+            // il corpo VERSO l'interno della curva.
+            float fattoreVelocita = Mathf.Clamp01(
+                Mathf.Abs(CurrentSpeed) / Mathf.Max(0.01f, corpoRollioVelocitaRiferimento));
+            float fattoreSterzata = Mathf.Clamp(
+                corpoYawRate / Mathf.Max(1f, corpoRollioSterzataRiferimento), -1f, 1f);
+            float rollioBersaglio =
+                -fattoreSterzata * fattoreVelocita * corpoRollioMassimo;
+
+            // Beccheggio: X positivo = muso in giu'. In accelerazione (accel > 0)
+            // il muso sale (negativo), in frenata scende (positivo).
+            float beccheggioBersaglio = -Mathf.Clamp(
+                corpoAccelerazioneLongitudinale / Mathf.Max(0.01f, corpoBeccheggioRiferimento),
+                -1f, 1f) * corpoBeccheggioMassimo;
+
+            // Boost: muso in su proporzionale alla fase corsa (gia' smorzata dal
+            // controller), senza salti quando il mouse viene premuto/rilasciato.
+            beccheggioBersaglio -= corpoBeccheggioBoost * PesoCorsaFase;
+
+            // Volo: il muso segue la traiettoria (su in salita, giu' in caduta).
+            // Durante il lancio skate lasciamo stare: quella rotazione e'
+            // coreografata dal controller e non va sovrapposta.
+            if (!IsGrounded && !skateRampLaunch)
+            {
+                float vy = rb.linearVelocity.y;
+                beccheggioBersaglio += -Mathf.Clamp(
+                    vy / Mathf.Max(0.01f, corpoRiferimentoVelocitaAria),
+                    -1f, 1f) * corpoBeccheggioAriaMassimo;
+
+                // Velocita' di caduta per il colpo d'atterraggio: la teniamo
+                // aggiornata in aria (al contatto la velocity e' gia' azzerata
+                // dalla fisica).
+                corpoVelocitaVerticaleAria = Mathf.Min(corpoVelocitaVerticaleAria, vy);
+            }
+
+            // Atterraggio: primo frame di contatto dopo il volo -> colpo di
+            // beccheggio verso il basso, poi la molla lo riporta su con rimbalzo.
+            if (IsGrounded)
+            {
+                if (!corpoEraGrounded)
+                {
+                    float impatto = Mathf.Clamp01(
+                        Mathf.Abs(corpoVelocitaVerticaleAria) /
+                        Mathf.Max(0.01f, corpoRiferimentoAtterraggio));
+                    corpoBeccheggioVelocita += impatto * corpoImpulsoAtterraggio * Mathf.Deg2Rad;
+                }
+                corpoVelocitaVerticaleAria = 0f;
+            }
+            corpoEraGrounded = IsGrounded;
+
+            // --- Molle ---
+            AggiornaMolla(
+                ref corpoRollio, ref corpoRollioVelocita, rollioBersaglio,
+                corpoRollioFrequenza, corpoRollioSmorzamento, dt);
+            AggiornaMolla(
+                ref corpoBeccheggio, ref corpoBeccheggioVelocita, beccheggioBersaglio,
+                corpoBeccheggioFrequenza, corpoBeccheggioSmorzamento, dt);
+
+            // Limite di sicurezza: nessun input assurdo fa capovolgere il modello.
+            corpoRollio = Mathf.Clamp(
+                corpoRollio, -Mathf.Abs(corpoRollioMassimo) * 2f, Mathf.Abs(corpoRollioMassimo) * 2f);
+            corpoBeccheggio = Mathf.Clamp(corpoBeccheggio, -30f, 30f);
+
+            // Tremolio del boost: vibrazione veloce sommata fuori dalla molla.
+            float tremolio = corpoTremolioBoost * PesoCorsaFase *
+                Mathf.Sin(Time.time * corpoTremolioBoostFrequenza * Mathf.PI * 2f);
+
+            // Rotazione locale in coda a quella del controller: rollio su Z,
+            // beccheggio su X. Nessun accumulo: il controller riscrive la
+            // rotazione del visual ogni frame, noi aggiungiamo solo l'offset.
+            Quaternion offset = Quaternion.Euler(
+                corpoBeccheggio + tremolio * 0.4f, 0f, corpoRollio + tremolio);
+            driftVisual.rotation = driftVisual.rotation * offset;
+        }
+
+        /// <summary>Integra una molla smorzata (semi-implicita) verso un bersaglio.</summary>
+        private static void AggiornaMolla(
+            ref float valore, ref float velocita, float bersaglio,
+            float frequenza, float smorzamento, float dt)
+        {
+            float omega = Mathf.PI * 2f * Mathf.Max(0.01f, frequenza);
+            float accelerazione =
+                (bersaglio - valore) * omega * omega -
+                2f * Mathf.Max(0f, smorzamento) * omega * velocita;
+            velocita += accelerazione * dt;
+            valore += velocita * dt;
+        }
+
+        /// <summary>
+        /// Riporta a zero lo stato dell'animazione del corpo (teleport, respawn,
+        /// controlli disattivati): evita colpi fittizi da variazioni di velocity
+        /// istantanee.
+        /// </summary>
+        private void AzzeraAnimazioneCorpo()
+        {
+            corpoVelocitaPrecedente = rb != null ? rb.linearVelocity : Vector3.zero;
+            corpoYawRate = 0f;
+            corpoYawPrecedente = transform.eulerAngles.y;
+            corpoYawInizializzato = true;
+            corpoAccelerazioneLongitudinale = 0f;
+            corpoRollio = 0f;
+            corpoRollioVelocita = 0f;
+            corpoBeccheggio = 0f;
+            corpoBeccheggioVelocita = 0f;
+            corpoVelocitaVerticaleAria = 0f;
+            corpoEraGrounded = true;
         }
 
         private bool TrySphereCastGround(

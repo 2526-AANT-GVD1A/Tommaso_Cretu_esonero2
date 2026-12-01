@@ -51,7 +51,7 @@ namespace ArcadeKart.EditorTools
 
         // Ordine dei gruppi: segue l'ordine semantico dell'inspector di
         // default (Velocita' -> Sterzata -> Reorientation -> Grip/Drift ->
-        // Drift attivo -> Terreno -> Volo/muri -> Visuale -> AI -> Eventi).
+        // Drift attivo -> Terreno -> Volo/muri -> Visuale -> Corpo kart -> AI -> Eventi).
         private static readonly Sezione[] Sezioni =
         {
             new Sezione(
@@ -166,6 +166,21 @@ namespace ArcadeKart.EditorTools
                     "rearLeftGroundProbe", "rearRightGroundProbe",
                     "visualGroundAlignDistance", "groundAlignLerpSpeed",
                     "visualYawSmoothTime", "visualYawMaxTurnSpeed"
+                }),
+
+            new Sezione(
+                "Corpo kart (animazione)",
+                new[]
+                {
+                    "animaCorpoKart", "corpoRollioMassimo", "corpoRollioVelocitaRiferimento",
+                    "corpoRollioSterzataRiferimento",
+                    "corpoRollioFrequenza", "corpoRollioSmorzamento",
+                    "corpoBeccheggioMassimo", "corpoBeccheggioRiferimento",
+                    "corpoBeccheggioFrequenza", "corpoBeccheggioSmorzamento",
+                    "corpoBeccheggioBoost", "corpoBeccheggioAriaMassimo",
+                    "corpoRiferimentoVelocitaAria", "corpoImpulsoAtterraggio",
+                    "corpoRiferimentoAtterraggio", "corpoTremolioBoost",
+                    "corpoTremolioBoostFrequenza"
                 }),
 
             new Sezione("AI", new[] { "aiSteeringMode" }),
