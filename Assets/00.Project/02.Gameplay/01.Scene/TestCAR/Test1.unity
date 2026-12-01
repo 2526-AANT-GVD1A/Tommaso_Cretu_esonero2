@@ -3469,7 +3469,7 @@ GameObject:
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 2147483647
-  m_IsActive: 1
+  m_IsActive: 0
 --- !u!4 &194662169
 Transform:
   m_ObjectHideFlags: 0
@@ -39612,7 +39612,7 @@ LineRenderer:
   m_SortingOrder: 10
   m_Positions:
   - {x: -0.44500002, y: 1.096, z: 0.13200048}
-  - {x: -0.34405404, y: 1.2346652, z: 0.17564608}
+  - {x: -0.33179766, y: 1.2291886, z: 0.1597326}
   - {x: -0.26599985, y: 1.3933, z: 0.16755028}
   m_Parameters:
     serializedVersion: 3
@@ -39761,7 +39761,7 @@ LineRenderer:
   m_SortingOrder: 10
   m_Positions:
   - {x: -0.44500026, y: 1.096, z: -0.13199964}
-  - {x: -0.33866495, y: 1.2373518, z: -0.12604055}
+  - {x: -0.3299146, y: 1.2298635, z: -0.14460391}
   - {x: -0.2660002, y: 1.3933, z: -0.16754973}
   m_Parameters:
     serializedVersion: 3
@@ -39910,7 +39910,7 @@ LineRenderer:
   m_SortingOrder: 10
   m_Positions:
   - {x: -0.445, y: 0.88, z: 0.06600043}
-  - {x: -0.44569543, y: 0.73564774, z: 0.04322367}
+  - {x: -0.4762231, y: 0.7373447, z: 0.060395412}
   - {x: -0.45300043, y: 0.5944, z: 0.08000088}
   m_Parameters:
     serializedVersion: 3
@@ -40059,7 +40059,7 @@ LineRenderer:
   m_SortingOrder: 10
   m_Positions:
   - {x: -0.4450001, y: 0.88, z: -0.06599957}
-  - {x: -0.44607028, y: 0.73857987, z: -0.102824055}
+  - {x: -0.47306618, y: 0.7387489, z: -0.09084414}
   - {x: -0.45300055, y: 0.5944, z: -0.07999921}
   m_Parameters:
     serializedVersion: 3
